@@ -2,7 +2,7 @@
   "name": "claude-usage-bar",
   "displayName": "Claude Usage Bar",
   "description": "Hạn mức Claude Code trên thanh trạng thái, chuyển giữa nhiều tài khoản Claude Code.",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "publisher": "local",
   "license": "UNLICENSED",
   "private": true,

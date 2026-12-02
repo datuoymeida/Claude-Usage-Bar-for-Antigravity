@@ -27,8 +27,12 @@ dùng — cùng số với bảng **Account & Usage** — và cho chuyển giữ
 - Hạn mức: chạy `claude -p` (stream-json) gửi yêu cầu điều khiển `get_usage` — không gửi prompt nên không
   tốn hạn mức; tắt hook và MCP cho lần chạy này; không đọc token. `get_usage` là API thử nghiệm của Claude
   Code: bản sau có thể đổi, khi đó ô hiện `?` kèm lỗi trong tooltip.
-- Gỡ tài khoản: đăng xuất đúng thư mục đó (kiểm tra `configDirectory` trước khi `claude auth logout`),
-  bỏ khỏi sổ; thư mục giữ lại để xoá tay.
+- Gỡ tài khoản: chọn tài khoản, rồi chọn **Gỡ khỏi danh sách** (đăng xuất đúng thư mục đó — kiểm tra
+  `configDirectory` trước khi `claude auth logout` — và giữ thư mục) hoặc **Xoá hẳn** (đăng xuất rồi xoá cả thư
+  mục cấu hình trong `~/.claude-accounts`). Xoá hẳn chỉ xoá trong `~/.claude-accounts`, không đụng `~/.claude`;
+  phần dùng chung với `~/.claude` (lịch sử chat, skills, plugins…) được giữ lại.
+- Cửa sổ remote (SSH…): chọn tài khoản chỉ đổi cài đặt của máy remote đó, không đổi cài đặt người dùng trên máy
+  local. Đăng nhập là riêng cho từng máy, nên tài khoản trên remote phải đăng nhập trên remote.
 
 Chỉ dùng cho các tài khoản của chính mình — Claude Code dành cho người mua gói, dùng cá nhân.
 

@@ -35,6 +35,14 @@ const baseDir = () => process.env.CLAUDE_USAGE_ACCOUNTS_DIR || path.join(home(),
 const defaultDir = () => path.join(home(), '.claude');
 const config = () => vscode.workspace.getConfiguration('claudeUsage');
 
+/** Cửa sổ remote (SSH, container, WSL): Claude Code chạy trên máy đó, không phải máy local. */
+const inRemote = () => Boolean(vscode.env.remoteName);
+/**
+ * Nơi ghi biến môi trường tài khoản. Cửa sổ remote ghi vào cài đặt của chính máy remote (Machine), không ghi vào
+ * cài đặt người dùng: cài đặt người dùng nằm trên máy local nên đường dẫn /Users/... sẽ bị áp sang máy remote.
+ */
+const envTarget = () => (inRemote() ? vscode.ConfigurationTarget.Machine : vscode.ConfigurationTarget.Global);
+
 // Thứ tự trên thanh trạng thái: priority càng lớn ô càng nằm xa bên trái (trong nhóm bên phải).
 // VS Code chỉ xét priority lúc tạo ô, nên đổi cài đặt thì ô được tạo lại (không cần Reload Window).
 const DEFAULT_PRIORITY = 1000;
@@ -298,8 +306,9 @@ function refresh(manual) {
 
 async function switchTo(acc, { quiet = false } = {}) {
   if (!acc) return;
-  const target = vscode.ConfigurationTarget.Global;
+  const target = envTarget();
   const cfg = vscode.workspace.getConfiguration('claudeCode');
+  // Phần còn lại của cài đặt người dùng được giữ nguyên; chỉ thay CLAUDE_CONFIG_DIR.
   const vars = envList(cfg.inspect('environmentVariables')?.globalValue).filter((v) => v.name !== 'CLAUDE_CONFIG_DIR');
   if (acc.dir) vars.push({ name: 'CLAUDE_CONFIG_DIR', value: path.resolve(acc.dir) });
   await cfg.update('environmentVariables', vars, target);
@@ -310,12 +319,17 @@ async function switchTo(acc, { quiet = false } = {}) {
     const env = { ...(tcfg.inspect(key)?.globalValue ?? {}) };
     if (acc.dir) env.CLAUDE_CONFIG_DIR = path.resolve(acc.dir);
     else delete env.CLAUDE_CONFIG_DIR;
-    await tcfg.update(key, Object.keys(env).length ? env : undefined, target);
+    try {
+      await tcfg.update(key, Object.keys(env).length ? env : undefined, target);
+    } catch (err) {
+      vscode.window.showWarningMessage(`Không ghi được biến môi trường terminal: ${err.message}`);
+    }
   }
   render();
   if (quiet) return;
+  const where = inRemote() ? ' (cửa sổ remote này)' : '';
   const pick = await vscode.window.showInformationMessage(
-    `Đã chuyển Claude Code sang ${displayName(acc)}. Phiên chat đang mở vẫn dùng tài khoản cũ — tải lại cửa sổ để mọi phiên dùng tài khoản mới (lịch sử chat vẫn giữ).`,
+    `Đã chuyển Claude Code sang ${displayName(acc)}${where}. Phiên chat đang mở vẫn dùng tài khoản cũ — tải lại cửa sổ để mọi phiên dùng tài khoản mới (lịch sử chat vẫn giữ).`,
     'Tải lại cửa sổ',
   );
   if (pick) vscode.commands.executeCommand('workbench.action.reloadWindow');
@@ -406,6 +420,19 @@ async function addAccount() {
   openLogin(acc);
 }
 
+/**
+ * Xoá thư mục cấu hình của một tài khoản đã thêm. Chỉ xoá bên trong ~/.claude-accounts, không bao giờ xoá
+ * ~/.claude. Các mục dùng chung là symlink tới ~/.claude: rmSync gỡ liên kết chứ không xoá đích.
+ */
+function deleteAccountDir(dir) {
+  const root = path.resolve(baseDir());
+  const target = path.resolve(dir);
+  if (!target.startsWith(root + path.sep) || target === path.resolve(defaultDir())) {
+    throw new Error(`thư mục ${target} nằm ngoài ${root}`);
+  }
+  fs.rmSync(target, { recursive: true, force: true });
+}
+
 async function removeAccount() {
   const list = readRegistry();
   if (!list.length) {
@@ -416,21 +443,40 @@ async function removeAccount() {
     label: displayName(a), description: state.get(a.id)?.status?.email ?? '', acc: a,
   })), { title: 'Gỡ tài khoản Claude Code' });
   if (!pick) return;
+  const mode = await vscode.window.showQuickPick([
+    { label: 'Gỡ khỏi danh sách', description: 'Đăng xuất, giữ thư mục cấu hình để sau có thể thêm lại', hard: false },
+    { label: 'Xoá hẳn', description: 'Đăng xuất và xoá thư mục cấu hình của tài khoản này', hard: true },
+  ], { title: `Gỡ "${pick.label}"` });
+  if (!mode) return;
   const ok = await vscode.window.showWarningMessage(
-    `Gỡ "${pick.label}"? Tài khoản này sẽ bị đăng xuất khỏi máy. Lịch sử chat dùng chung không bị ảnh hưởng.`,
-    { modal: true }, 'Gỡ',
+    mode.hard
+      ? `Xoá hẳn "${pick.label}"? Thư mục ${pick.acc.dir} và đăng nhập của tài khoản trên máy này sẽ bị xoá. Phần dùng chung với ~/.claude (lịch sử chat, skills, plugins…) được giữ lại.`
+      : `Gỡ "${pick.label}"? Tài khoản này sẽ bị đăng xuất khỏi máy. Lịch sử chat dùng chung không bị ảnh hưởng.`,
+    { modal: true }, mode.hard ? 'Xoá hẳn' : 'Gỡ',
   );
-  if (ok !== 'Gỡ') return;
+  if (!ok) return;
   if (activeAccount().id === pick.acc.id) await switchTo(accounts()[0], { quiet: true });
   // Chỉ đăng xuất khi chắc lệnh đang trỏ đúng thư mục của tài khoản này — không bao giờ đụng tài khoản khác.
   try {
     const st = await authStatus(pick.acc);
     if (st.configDirectory && path.resolve(st.configDirectory) === path.resolve(pick.acc.dir)) await run(pick.acc, ['auth', 'logout']);
   } catch { /* đã đăng xuất / không gọi được: bỏ qua */ }
+  // Xoá thư mục trước, rồi mới bỏ khỏi sổ: nếu xoá lỗi thì tài khoản vẫn còn trong danh sách để thử lại.
+  if (mode.hard) {
+    try {
+      deleteAccountDir(pick.acc.dir);
+    } catch (err) {
+      vscode.window.showErrorMessage(`Không xoá được thư mục tài khoản: ${err.message}. Tài khoản vẫn còn trong danh sách.`);
+      render();
+      return;
+    }
+  }
   writeRegistry(readRegistry().filter((a) => a.id !== pick.acc.id));
   state.delete(pick.acc.id);
   render();
-  vscode.window.showInformationMessage(`Đã gỡ "${pick.label}". Thư mục ${pick.acc.dir} vẫn giữ lại — xoá tay nếu không cần.`);
+  vscode.window.showInformationMessage(mode.hard
+    ? `Đã xoá hẳn "${pick.label}" và thư mục ${pick.acc.dir}.`
+    : `Đã gỡ "${pick.label}". Thư mục ${pick.acc.dir} vẫn giữ lại — xoá tay nếu không cần.`);
 }
 
 const MAX_NAME_LENGTH = 40;
@@ -695,4 +741,7 @@ function deactivate() {
   clearInterval(timer);
 }
 
-module.exports = { activate, deactivate, limitsOf, render, prepareDir, switchTo, activeAccount, accounts, slugify, state, renameAccount, writeRegistry, readRegistryFile };
+module.exports = {
+  activate, deactivate, limitsOf, render, prepareDir, switchTo, activeAccount, accounts, slugify, state,
+  renameAccount, writeRegistry, readRegistryFile, removeAccount, deleteAccountDir,
+};
