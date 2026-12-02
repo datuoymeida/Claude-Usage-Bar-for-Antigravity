@@ -31,8 +31,29 @@ dùng — cùng số với bảng **Account & Usage** — và cho chuyển giữ
   `configDirectory` trước khi `claude auth logout` — và giữ thư mục) hoặc **Xoá hẳn** (đăng xuất rồi xoá cả thư
   mục cấu hình trong `~/.claude-accounts`). Xoá hẳn chỉ xoá trong `~/.claude-accounts`, không đụng `~/.claude`;
   phần dùng chung với `~/.claude` (lịch sử chat, skills, plugins…) được giữ lại.
-- Cửa sổ remote (SSH…): chọn tài khoản chỉ đổi cài đặt của máy remote đó, không đổi cài đặt người dùng trên máy
-  local. Đăng nhập là riêng cho từng máy, nên tài khoản trên remote phải đăng nhập trên remote.
+- Cửa sổ remote (SSH…): xem mục **Cửa sổ remote và máy local** bên dưới.
+
+## Cửa sổ remote và máy local
+Trạng thái hiện tại (v0.2.5):
+- Extension được cài và chạy phía máy local. Cửa sổ remote dùng chung danh sách tài khoản với máy local, tức là
+  sổ `~/.claude-accounts/accounts.json` trên máy local.
+- Chọn tài khoản trong cửa sổ remote chỉ ghi `CLAUDE_CONFIG_DIR` vào cài đặt của máy remote (`Machine`), không đổi
+  cài đặt người dùng trên máy local. Claude Code trên máy local không bị ảnh hưởng.
+- Cài đặt người dùng trên máy local có thể còn đường dẫn của tài khoản đã chọn trước đó. Cửa sổ remote dùng đường
+  dẫn đó cho đến khi anh chọn lại tài khoản trong chính cửa sổ remote.
+- **Đăng nhập là riêng từng máy.** Trên macOS, thông tin đăng nhập nằm trong Keychain; trên Linux, nằm trong
+  `~/.claude/.credentials.json`. Không đồng bộ được giữa hai máy, nên cùng một tài khoản có thể đã đăng nhập ở máy
+  này và chưa đăng nhập ở máy kia. Mục mặc định trên máy remote có file đăng nhập nhưng Claude báo chưa đăng nhập,
+  có thể token đã hết hạn.
+- Đăng nhập trên máy remote: lệnh `claude auth login` in ra link. Mở link bằng trình duyệt trên máy local, rồi dán
+  mã hiện ra vào terminal của máy remote.
+- **Xoá hẳn** trong cửa sổ remote vẫn xoá thư mục trên máy local, vì sổ tài khoản nằm ở máy local.
+
+Hướng tách thành hai danh sách (chưa làm): cài extension lên máy remote và khai báo `extensionKind: ["workspace"]`
+trong `package.json`. Khi đó mỗi máy có sổ tài khoản, danh sách và đăng nhập riêng.
+
+Kiểm chứng: việc chuyển tài khoản và xoá tài khoản đã được kiểm bằng module `vscode` giả trong thư mục tạm (9 kịch
+bản đều đạt). Chưa kiểm trong cửa sổ remote thật.
 
 Chỉ dùng cho các tài khoản của chính mình — Claude Code dành cho người mua gói, dùng cá nhân.
 
